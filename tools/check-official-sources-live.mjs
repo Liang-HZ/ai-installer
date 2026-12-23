@@ -25,13 +25,32 @@ async function assertRedirectingSource(name, url, expectedFirstLocationPrefixes,
     failures.push(`${name}: ${url} 返回 HTTP ${response.status}`);
     return;
   }
+  await response.arrayBuffer();
   if (!expectedFinalPrefixes.some((prefix) => response.url.startsWith(prefix))) {
     failures.push(`${name}: 最终地址 ${response.url} 不在预期官方下载前缀中`);
   }
 }
 
+async function assertReachableHeadOrRange(name, url) {
+  let response = await fetch(url, { method: "HEAD", redirect: "follow" });
+  if (response.status === 405 || response.status === 403) {
+    response = await fetch(url, {
+      method: "GET",
+      headers: { Range: "bytes=0-63" },
+      redirect: "follow",
+    });
+  }
+  if (!response.ok && response.status !== 206) {
+    failures.push(`${name}: ${url} 不可达，返回 HTTP ${response.status}`);
+  }
+  try {
+    await response.body?.cancel();
+  } catch {}
+}
+
+// === 1. CLI 官方安装器 ===
 await assertRedirectingSource(
-  "Codex macOS/Linux 官方安装器",
+  "Codex CLI macOS/Linux 官方安装器",
   "https://chatgpt.com/codex/install.sh",
   ["https://releases.openai.com/codex/", "https://github.com/openai/codex/releases/"],
   [
@@ -41,7 +60,7 @@ await assertRedirectingSource(
   ]
 );
 await assertRedirectingSource(
-  "Codex Windows 官方安装器",
+  "Codex CLI Windows 官方安装器",
   "https://chatgpt.com/codex/install.ps1",
   ["https://releases.openai.com/codex/", "https://github.com/openai/codex/releases/"],
   [
@@ -51,24 +70,75 @@ await assertRedirectingSource(
   ]
 );
 await assertRedirectingSource(
-  "Claude macOS/Linux 官方安装器",
+  "Claude Code macOS/Linux 官方安装器",
   "https://claude.ai/install.sh",
   "https://downloads.claude.ai/claude-code-releases/",
   ["https://downloads.claude.ai/claude-code-releases/"]
 );
 await assertRedirectingSource(
-  "Claude Windows PowerShell 官方安装器",
+  "Claude Code Windows PowerShell 官方安装器",
   "https://claude.ai/install.ps1",
   "https://downloads.claude.ai/claude-code-releases/",
   ["https://downloads.claude.ai/claude-code-releases/"]
 );
 await assertRedirectingSource(
-  "Claude Windows CMD 官方安装器",
+  "Claude Code Windows CMD 官方安装器",
   "https://claude.ai/install.cmd",
   "https://downloads.claude.ai/claude-code-releases/",
   ["https://downloads.claude.ai/claude-code-releases/"]
 );
 
+// === 2. 桌面版（Codex App & Claude Desktop）官方分发源 ===
+await assertReachableHeadOrRange(
+  "Codex App macOS 官方 DMG",
+  "https://persistent.oaistatic.com/codex-app-prod/ChatGPT.dmg"
+);
+await assertReachableHeadOrRange(
+  "Codex App Windows x64 离线 MSIX",
+  "https://persistent.oaistatic.com/codex-app-prod/ChatGPT-x64.msix"
+);
+await assertReachableHeadOrRange(
+  "Codex App Windows ARM64 离线 MSIX",
+  "https://persistent.oaistatic.com/codex-app-prod/ChatGPT-arm64.msix"
+);
+await assertReachableHeadOrRange(
+  "Codex App Windows MSIX 许可证",
+  "https://persistent.oaistatic.com/codex-app-prod/ChatGPT-License.xml"
+);
+await assertReachableHeadOrRange(
+  "Codex App Linux amd64 deb",
+  "https://persistent.oaistatic.com/codex-app-prod/linux/deb/latest/chatgpt_amd64.deb"
+);
+await assertReachableHeadOrRange(
+  "Codex App Linux x86_64 rpm",
+  "https://persistent.oaistatic.com/codex-app-prod/linux/rpm/latest/chatgpt.x86_64.rpm"
+);
+await assertReachableHeadOrRange(
+  "Codex App Linux Arch 官方脚本",
+  "https://persistent.oaistatic.com/codex-app-prod/linux/install-arch.sh"
+);
+await assertReachableHeadOrRange(
+  "Claude Desktop Linux 官方 APT GPG 公钥",
+  "https://downloads.claude.ai/claude-desktop/key.asc"
+);
+
+const brewClaudeResponse = await fetch("https://formulae.brew.sh/api/cask/claude.json");
+if (!brewClaudeResponse.ok) {
+  failures.push(`Homebrew Cask claude.json API 返回 HTTP ${brewClaudeResponse.status}`);
+} else {
+  const cask = await brewClaudeResponse.json();
+  const dlUrl = String(cask.url ?? "");
+  if (
+    !dlUrl.startsWith("https://downloads.claude.ai/") &&
+    !dlUrl.startsWith("https://storage.googleapis.com/osprey-downloads-")
+  ) {
+    failures.push(`Homebrew Cask claude.json 下载地址异常: ${dlUrl}`);
+  } else {
+    await assertReachableHeadOrRange("Claude Desktop macOS 官方安装包", dlUrl);
+  }
+}
+
+// === 3. CC Switch Release 资产 ===
 const releaseResponse = await fetch("https://api.github.com/repos/farion1231/cc-switch/releases/latest", {
   headers: { "User-Agent": "liangai-installer-contract-check" },
 });
@@ -103,4 +173,5 @@ if (failures.length) {
   process.exit(1);
 }
 
-console.log("官方来源 live check 通过。");
+console.log("官方来源 live check 通过（CLI + 桌面版 + CC Switch 全部在线可达）。");
+process.exit(0);
