@@ -8,8 +8,8 @@
 
 Supported tools:
 
-- **OpenAI Codex CLI**
-- **Anthropic Claude Code**
+- **OpenAI Codex CLI** (via official standalone installer — zero Node.js dependency)
+- **Anthropic Claude Code** (via official native installer + CC Switch manager — zero Node.js dependency)
 
 Supported auth methods (you pick at install time):
 
@@ -27,7 +27,7 @@ Supported auth methods (you pick at install time):
 curl.exe -fL https://install.liangai.org/codex.cmd -o "%TEMP%\codex.cmd" && "%TEMP%\codex.cmd"
 ```
 
-SHA256: `d940f38a1e8089265869a15fe61d088d93898228d3a1f93dbfa27c879ce69179`
+SHA256: `aebc8df3576c6a2000fdb1d2a162baa0a50b0cbfecc07e2e26413c60ea6eea4d`
 
 ### Claude Code
 
@@ -35,7 +35,7 @@ SHA256: `d940f38a1e8089265869a15fe61d088d93898228d3a1f93dbfa27c879ce69179`
 curl.exe -fL https://install.liangai.org/claude-code.cmd -o "%TEMP%\claude-code.cmd" && "%TEMP%\claude-code.cmd"
 ```
 
-SHA256: `2bc362629b2e22e3eb370902bd167d80e0d38fde65845b2b66f3292815274020`
+SHA256: `aa337e3550d808957fdd1d6d44ea6ecd5fe75d9f891a6219b6fc97b2648f47b6`
 
 [👉 Details and FAQ (install.liangai.org/?os=win)](https://install.liangai.org/?os=win)
 
@@ -49,7 +49,7 @@ SHA256: `2bc362629b2e22e3eb370902bd167d80e0d38fde65845b2b66f3292815274020`
 /bin/bash -c "$(curl -fsSL https://install.liangai.org/codex-macos.sh)"
 ```
 
-SHA256: `5c9e119ec99b035c61e92fc8d89aa26c808dd614f5d1811afd8a4125f14b4a08`
+SHA256: `f353767e2f4f281f58229ebe96eea55f4f066b88587f7302552621efbc5c2f1b`
 
 ### Claude Code
 
@@ -57,7 +57,7 @@ SHA256: `5c9e119ec99b035c61e92fc8d89aa26c808dd614f5d1811afd8a4125f14b4a08`
 /bin/bash -c "$(curl -fsSL https://install.liangai.org/claude-code-macos.sh)"
 ```
 
-SHA256: `50074de8c499a4111751683c152ec4a5b3388d92481854abbfefcf7204ab90aa`
+SHA256: `efd029f86f0abaf996711e37828ffd27ef089d01d838bf870bacf4030692cd29`
 
 [👉 Details and FAQ (install.liangai.org/?os=mac)](https://install.liangai.org/?os=mac)
 
@@ -71,7 +71,7 @@ SHA256: `50074de8c499a4111751683c152ec4a5b3388d92481854abbfefcf7204ab90aa`
 /bin/bash -c "$(curl -fsSL https://install.liangai.org/codex-linux.sh)"
 ```
 
-SHA256: `973cd0343c6952092b022a48812b969eb0c3b9b4d8ffb325980a9b0fcb18177b`
+SHA256: `0d2a41c136b0733230fc8ce717a97b2d325799eb9cd825397be3cc4e2d01baf3`
 
 ### Claude Code
 
@@ -79,7 +79,7 @@ SHA256: `973cd0343c6952092b022a48812b969eb0c3b9b4d8ffb325980a9b0fcb18177b`
 /bin/bash -c "$(curl -fsSL https://install.liangai.org/claude-code-linux.sh)"
 ```
 
-SHA256: `548d6748e8cb55cb3d77aeffaffd21faf731a2a3e3a15d9bd9f9f6c7283ae3c2`
+SHA256: `a76d8e5e65e33d5fa131a9426046622b86e681a354705c347c19226eff41d064`
 
 [👉 Details and FAQ (install.liangai.org/?os=linux)](https://install.liangai.org/?os=linux)
 
@@ -93,35 +93,41 @@ SHA256: `548d6748e8cb55cb3d77aeffaffd21faf731a2a3e3a15d9bd9f9f6c7283ae3c2`
 - **macOS**: close the current Terminal and open a new one, or run `source ~/.zshrc`.
 - **Linux**: open a new terminal, or run `source ~/.bashrc` / `source ~/.zshrc`.
 
-### `npm` cannot install Claude Code?
+### Do I need Node.js or Git installed beforehand?
 
-- All OSes: confirm `node --version` returns ≥ 18. If you don't have Node, the script auto-installs it; if auto-install fails, install manually from <https://nodejs.org/>.
+- **No Node.js required**: Both Codex and Claude Code use official standalone native binary installers.
+- **Git for Windows**: Optional for native Windows Claude Code (it falls back to its built-in PowerShell tool when Git Bash is absent). Our Windows script still auto-installs Git for Windows when `winget` is available for full Bash tool support, without aborting setup if `winget` is missing.
 
 ### How do I fill in the gateway/proxy Base URL?
 
 When the script asks "choose API endpoint", pick `2` (custom Base URL):
 
-- **Codex / OpenAI-compatible**: usually ends with `/v1`. e.g. `https://your-gateway.com/v1`.
-- **Claude Code / Claude-compatible**: usually **do not** append `/v1`. e.g. `https://your-gateway.com`.
+- **Codex / OpenAI-compatible**: usually ends with `/v1`. e.g. `https://example.com/v1`.
+- **Claude Code / Claude-compatible**: usually **do not** append `/v1`. e.g. `https://example.com`.
 
 ### How do I verify the script wasn't tampered with?
 
 After download:
 
 - **Windows**: `certutil -hashfile codex.cmd SHA256`
-- **macOS / Linux**: `shasum -a 256 install-codex.sh`
+- **macOS / Linux**: `shasum -a 256 codex-macos.sh`
 
 Compare with the SHA256 listed above. If they match, the script is intact.
 
 ### How do I uninstall?
 
 **Codex**:
-- via npm: `npm uninstall -g @openai/codex`
-- via binary: delete `~/.local/bin/codex` (macOS/Linux) or `%LOCALAPPDATA%\Codex\codex.exe` (Windows)
+- Official standalone install (default):
+  - macOS / Linux: `rm -f ~/.local/bin/codex ~/.local/bin/codex-code-mode-host && rm -rf ~/.codex/packages/standalone`
+  - Windows (PowerShell): `Remove-Item -Recurse -Force "$env:LOCALAPPDATA\Programs\OpenAI\Codex", "$env:USERPROFILE\.codex\packages\standalone" -ErrorAction SilentlyContinue`
+- Package manager installs: `brew uninstall --cask codex` or `npm uninstall -g @openai/codex`
 
 **Claude Code**:
-- via npm: `npm uninstall -g @anthropic-ai/claude-code`
-- macOS cc-switch app: drag to Trash
+- Official native install (default):
+  - macOS / Linux: `rm -f ~/.local/bin/claude && rm -rf ~/.local/share/claude`
+  - Windows (PowerShell): `Remove-Item -Force "$env:USERPROFILE\.local\bin\claude.exe" -ErrorAction SilentlyContinue; Remove-Item -Recurse -Force "$env:USERPROFILE\.local\share\claude" -ErrorAction SilentlyContinue`
+- Package manager installs: `brew uninstall --cask claude-code`, `winget uninstall Anthropic.ClaudeCode`, or `npm uninstall -g @anthropic-ai/claude-code`
+- CC Switch: `brew uninstall --cask cc-switch` or drag `CC Switch.app` to Trash on macOS; delete `%LOCALAPPDATA%\Programs\CCSwitch` on Windows; uninstall the `cc-switch` deb/rpm package or delete `~/.local/bin/cc-switch.AppImage` on Linux.
 
 ### Where to report bugs?
 

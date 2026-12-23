@@ -41,7 +41,7 @@ $Messages = @{
         OkPrefix = "完成"
         WarnPrefix = "警告"
         Title = "Windows 版 Claude Code + CC Switch 一键安装配置"
-        Intro = "此脚本会安装 Git for Windows、Claude Code、CC Switch，并写入 Claude Code 配置。"
+        Intro = "此脚本会调用 Anthropic 官方原生安装器安装 Claude Code（按需配置 Git for Windows）、安装 CC Switch，并写入 Claude Code 配置。"
         AuthMenuTitle = "请选择 Claude Code 的认证方式："
         AuthMenuOfficial = "1. 官方登录/订阅：不写 API key，安装后运行 claude 并按浏览器提示登录。适合 Claude Pro/Max/Team/Enterprise。"
         AuthMenuApiKey = "2. Anthropic 官方 API Key：写入 ANTHROPIC_API_KEY，会以 X-Api-Key 请求头发送。适合 Claude Console 官方 API key。"
@@ -58,18 +58,18 @@ $Messages = @{
         BaseUrlCustomPrompt = "请输入自定义 Base URL（例如服务商给你的 Claude/Anthropic 地址）"
         BaseUrlInvalidChoice = "无效选择。请输入 1 或 2。"
         BaseUrlRequired = "自定义 Base URL 不能为空。"
+        BaseUrlInvalidScheme = "Base URL 必须以 https:// 开头。请复制服务商提供的 HTTPS 地址。"
+        BaseUrlInvalidChars = "Base URL 含有空白、换行或特殊控制字符。请只粘贴纯 HTTPS 地址。"
         UsingOfficialLogin = "将使用官方登录/订阅模式，不写 API key/token。"
         UsingApiKey = "将使用 ANTHROPIC_API_KEY。"
         UsingAuthToken = "将使用 ANTHROPIC_AUTH_TOKEN。"
         UsingOfficialBaseUrl = "将使用 Claude Code 官方默认 API 地址。"
         UsingCustomBaseUrl = "将使用自定义 Base URL: {0}"
-        CheckWinget = "检查 winget"
-        WingetMissing = "未找到 winget。请先更新 Windows 应用安装程序，然后重新运行此脚本。"
-        CheckGit = "检查 Git for Windows"
+        CheckGit = "检查 Git for Windows（可选，推荐用于 Bash 工具）"
         GitInstalled = "Git Bash 已就绪: {0}"
-        InstallGit = "正在安装 Git for Windows"
-        GitInstallFailed = "Git for Windows 安装失败。退出码: {0}"
-        GitBashMissing = "未找到 Git Bash。Claude Code 原生 Windows 模式需要 Git for Windows。"
+        InstallGit = "正在通过 winget 安装 Git for Windows"
+        WingetMissingSkipGit = "未找到 winget，跳过自动安装 Git for Windows；Claude Code 将回退使用原生 PowerShell 工具。"
+        GitFallbackWarn = "Git for Windows 未能自动就绪（退出码: {0}）；Claude Code 将回退使用原生 PowerShell 工具。"
         CheckClaude = "检查 Claude Code"
         ClaudeInstalled = "Claude Code 已就绪: {0}"
         InstallClaude = "正在运行 Anthropic 官方安装器：https://claude.ai/install.ps1"
@@ -100,7 +100,7 @@ $Messages = @{
         OkPrefix = "OK"
         WarnPrefix = "WARN"
         Title = "Claude Code + CC Switch one-click setup for Windows"
-        Intro = "This script installs Git for Windows, Claude Code, CC Switch, and writes Claude Code config."
+        Intro = "This script runs Anthropic's official native installer for Claude Code (with optional Git for Windows), installs CC Switch, and writes Claude Code config."
         AuthMenuTitle = "Choose Claude Code authentication:"
         AuthMenuOfficial = "1. Official login/subscription: do not write an API key. Run claude after install and sign in in the browser. Use this for Claude Pro/Max/Team/Enterprise."
         AuthMenuApiKey = "2. Official Anthropic API key: writes ANTHROPIC_API_KEY and sends it as the X-Api-Key header. Use this for official Claude Console API keys."
@@ -117,18 +117,18 @@ $Messages = @{
         BaseUrlCustomPrompt = "Enter the custom Base URL from your Claude/Anthropic-compatible provider"
         BaseUrlInvalidChoice = "Invalid choice. Enter 1 or 2."
         BaseUrlRequired = "Custom Base URL is required."
+        BaseUrlInvalidScheme = "Base URL must start with https://. Paste the HTTPS URL from your provider."
+        BaseUrlInvalidChars = "Base URL contains whitespace, newlines, or shell metacharacters. Paste only the plain HTTPS URL."
         UsingOfficialLogin = "Using official login/subscription mode; no API key/token will be written."
         UsingApiKey = "Using ANTHROPIC_API_KEY."
         UsingAuthToken = "Using ANTHROPIC_AUTH_TOKEN."
         UsingOfficialBaseUrl = "Using Claude Code official default API endpoint."
         UsingCustomBaseUrl = "Using custom Base URL: {0}"
-        CheckWinget = "Checking winget"
-        WingetMissing = "winget was not found. Update Windows App Installer, then rerun this script."
-        CheckGit = "Checking Git for Windows"
+        CheckGit = "Checking Git for Windows (optional, recommended for Bash tools)"
         GitInstalled = "Git Bash is ready: {0}"
-        InstallGit = "Installing Git for Windows"
-        GitInstallFailed = "Git for Windows install failed. Exit code: {0}"
-        GitBashMissing = "Git Bash was not found. Claude Code native Windows mode requires Git for Windows."
+        InstallGit = "Installing Git for Windows via winget"
+        WingetMissingSkipGit = "winget not found; skipping Git for Windows auto-install. Claude Code will fall back to its native PowerShell tool."
+        GitFallbackWarn = "Git for Windows could not be installed automatically (exit code: {0}); Claude Code will fall back to its native PowerShell tool."
         CheckClaude = "Checking Claude Code"
         ClaudeInstalled = "Claude Code is ready: {0}"
         InstallClaude = "Running the official Anthropic installer: https://claude.ai/install.ps1"
@@ -193,6 +193,16 @@ function Write-Ok {
 function Write-Warn {
     param([string]$Message)
     Write-Host ("{0} {1}" -f (T "WarnPrefix"), $Message) -ForegroundColor Yellow
+}
+
+function Test-ValidBaseUrl {
+    param([string]$Value)
+    if (-not $Value.StartsWith("https://", [System.StringComparison]::OrdinalIgnoreCase)) {
+        throw (T "BaseUrlInvalidScheme")
+    }
+    if ($Value -match '[\s"' + "'" + '`$;|&<>(){}\\]') {
+        throw (T "BaseUrlInvalidChars")
+    }
 }
 
 function Get-CommandPath {
@@ -295,14 +305,6 @@ function Write-JsonHashtable {
     Write-Ok (T "ConfigWritten" $Path)
 }
 
-function Ensure-Winget {
-    Write-Step (T "CheckWinget")
-    if (-not (Get-CommandPath "winget")) {
-        throw (T "WingetMissing")
-    }
-    Write-Ok "winget"
-}
-
 function Find-GitBash {
     $candidates = @(
         "C:\Program Files\Git\bin\bash.exe",
@@ -327,22 +329,34 @@ function Install-GitForWindows {
         return $gitBash
     }
 
+    if (-not (Get-CommandPath "winget")) {
+        Write-Warn (T "WingetMissingSkipGit")
+        return $null
+    }
+
     Write-Step (T "InstallGit")
-    & winget install --id Git.Git -e --accept-package-agreements --accept-source-agreements
-    if ($LASTEXITCODE -ne 0) {
-        throw (T "GitInstallFailed" $LASTEXITCODE)
+    $global:LASTEXITCODE = 0
+    try {
+        & winget install --id Git.Git -e --accept-package-agreements --accept-source-agreements
+        $exitCode = $LASTEXITCODE
+    }
+    catch {
+        $exitCode = 1
     }
 
     Add-PathForCurrentProcess "C:\Program Files\Git\cmd"
     Add-PathForCurrentProcess "C:\Program Files\Git\bin"
+    Add-PathForCurrentProcess "$env:LOCALAPPDATA\Programs\Git\cmd"
+    Add-PathForCurrentProcess "$env:LOCALAPPDATA\Programs\Git\bin"
 
     $gitBash = Find-GitBash
-    if (-not $gitBash) {
-        throw (T "GitBashMissing")
+    if ($gitBash) {
+        Write-Ok (T "GitInstalled" $gitBash)
+        return $gitBash
     }
 
-    Write-Ok (T "GitInstalled" $gitBash)
-    return $gitBash
+    Write-Warn (T "GitFallbackWarn" $exitCode)
+    return $null
 }
 
 function Install-ClaudeCode {
@@ -377,7 +391,13 @@ function Install-CcSwitch {
     Write-Step (T "InstallCcSwitch")
 
     $release = Invoke-RestMethod -Uri "https://api.github.com/repos/farion1231/cc-switch/releases/latest" -Headers @{ "User-Agent" = "claude-code-oneclick-installer" }
-    $asset = $release.assets | Where-Object { $_.name -like "*Windows-Portable.zip" } | Select-Object -First 1
+    $asset = $null
+    if ($env:PROCESSOR_ARCHITECTURE -eq "ARM64") {
+        $asset = $release.assets | Where-Object { $_.name -like "*Windows-arm64-Portable.zip" } | Select-Object -First 1
+    }
+    if ($null -eq $asset) {
+        $asset = $release.assets | Where-Object { $_.name -like "*Windows-Portable.zip" } | Select-Object -First 1
+    }
     if ($null -eq $asset) {
         throw (T "CcSwitchAssetMissing")
     }
@@ -518,6 +538,7 @@ function Resolve-BaseUrl {
     }
 
     if ($BaseUrl) {
+        Test-ValidBaseUrl $BaseUrl
         Write-Ok (T "UsingCustomBaseUrl" $BaseUrl)
         return $BaseUrl
     }
@@ -532,6 +553,7 @@ function Resolve-BaseUrl {
         if ([string]::IsNullOrWhiteSpace($customBaseUrl)) {
             throw (T "BaseUrlRequired")
         }
+        Test-ValidBaseUrl $customBaseUrl
         Write-Ok (T "UsingCustomBaseUrl" $customBaseUrl)
         return $customBaseUrl
     }
@@ -552,6 +574,7 @@ function Resolve-BaseUrl {
         if ([string]::IsNullOrWhiteSpace($customBaseUrl)) {
             throw (T "BaseUrlRequired")
         }
+        Test-ValidBaseUrl $customBaseUrl
         Write-Ok (T "UsingCustomBaseUrl" $customBaseUrl)
         return $customBaseUrl
     }
@@ -590,13 +613,18 @@ function Write-ClaudeSettings {
     $envConfig.Remove("ANTHROPIC_API_KEY")
     $envConfig.Remove("ANTHROPIC_AUTH_TOKEN")
     $envConfig.Remove("ANTHROPIC_BASE_URL")
-    $envConfig["CLAUDE_CODE_GIT_BASH_PATH"] = $GitBashPath
+    $envConfig.Remove("CLAUDE_CODE_GIT_BASH_PATH")
 
     [Environment]::SetEnvironmentVariable("ANTHROPIC_API_KEY", $null, "User")
     [Environment]::SetEnvironmentVariable("ANTHROPIC_AUTH_TOKEN", $null, "User")
     [Environment]::SetEnvironmentVariable("ANTHROPIC_BASE_URL", $null, "User")
-    [Environment]::SetEnvironmentVariable("CLAUDE_CODE_GIT_BASH_PATH", $GitBashPath, "User")
-    $env:CLAUDE_CODE_GIT_BASH_PATH = $GitBashPath
+    [Environment]::SetEnvironmentVariable("CLAUDE_CODE_GIT_BASH_PATH", $null, "User")
+
+    if (-not [string]::IsNullOrWhiteSpace($GitBashPath)) {
+        $envConfig["CLAUDE_CODE_GIT_BASH_PATH"] = $GitBashPath
+        [Environment]::SetEnvironmentVariable("CLAUDE_CODE_GIT_BASH_PATH", $GitBashPath, "User")
+        $env:CLAUDE_CODE_GIT_BASH_PATH = $GitBashPath
+    }
 
     if ($FinalAuthMode -eq "api-key") {
         $envConfig["ANTHROPIC_API_KEY"] = $FinalApiKey
@@ -641,7 +669,6 @@ $finalAuthMode = Resolve-AuthMode
 $finalApiKey = Resolve-ApiKey -FinalAuthMode $finalAuthMode
 $finalBaseUrl = Resolve-BaseUrl -FinalAuthMode $finalAuthMode
 
-Ensure-Winget
 $gitBash = Install-GitForWindows
 Install-ClaudeCode | Out-Null
 $ccSwitchExe = Install-CcSwitch

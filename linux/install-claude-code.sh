@@ -11,7 +11,7 @@ t() {
   local key="$1"
   case "${LANGUAGE}:${key}" in
     zh:title) echo "Linux 版 Claude Code + CC Switch 一键安装配置" ;;
-    zh:intro) echo "此脚本会补齐基础依赖，调用 Anthropic 官方安装器安装 Claude Code，从 farion1231/cc-switch 官方 Release 安装 CC Switch，并写入 Claude Code 配置。" ;;
+    zh:intro) echo "此脚本会补齐基础依赖，调用 Anthropic 官方原生安装器安装 Claude Code，从 farion1231/cc-switch 官方 Release 安装 CC Switch，并写入 Claude Code 配置。" ;;
     zh:auth_title) echo "请选择 Claude Code 的认证方式：" ;;
     zh:auth_official) echo "1. 官方登录/订阅：不写 API key，安装后运行 claude 并按浏览器提示登录。" ;;
     zh:auth_api) echo "2. Anthropic 官方 API Key：写入 ANTHROPIC_API_KEY，会以 X-Api-Key 请求头发送。" ;;
@@ -40,7 +40,7 @@ t() {
     zh:done_key) echo "安装配置完成。请打开新的终端，进入项目文件夹后运行: claude。" ;;
     zh:verify_fail) echo "未找到 claude 命令。请打开新的终端后重试，或检查 Claude Code 安装是否成功。" ;;
     en:title) echo "Claude Code + CC Switch one-click setup for Linux" ;;
-    en:intro) echo "This script installs base prerequisites, runs the official Anthropic installer for Claude Code, installs CC Switch from the official farion1231/cc-switch Release, and writes Claude Code config." ;;
+    en:intro) echo "This script installs base prerequisites, runs the official Anthropic native installer for Claude Code, installs CC Switch from the official farion1231/cc-switch Release, and writes Claude Code config." ;;
     en:auth_title) echo "Choose Claude Code authentication:" ;;
     en:auth_official) echo "1. Official login/subscription: no API key is written. Run claude after install and sign in in the browser." ;;
     en:auth_api) echo "2. Official Anthropic API key: writes ANTHROPIC_API_KEY and sends it as X-Api-Key." ;;
@@ -116,6 +116,8 @@ install_linux_packages() {
     run_as_root pacman -Sy --noconfirm --needed "${packages[@]}"
   elif command -v zypper >/dev/null 2>&1; then
     run_as_root zypper --non-interactive install "${packages[@]}"
+  elif command -v apk >/dev/null 2>&1; then
+    run_as_root apk add --no-cache "${packages[@]}"
   else
     fail "$(t deps_failed)"
   fi
@@ -193,19 +195,38 @@ resolve_base_url() {
   esac
 }
 
+ensure_local_bin_path() {
+  mkdir -p "${HOME}/.local/bin"
+  local rc="${HOME}/.bashrc"
+  [[ -n "${ZSH_VERSION:-}" ]] && rc="${HOME}/.zshrc"
+  touch "$rc"
+  local start="# >>> liangai local bin >>>"
+  local end="# <<< liangai local bin <<<"
+  if ! grep -qF "$start" "$rc"; then
+    cat >> "$rc" <<EOF
+
+${start}
+export PATH="\$HOME/.local/bin:\$PATH"
+${end}
+EOF
+  fi
+  export PATH="${HOME}/.local/bin:${PATH}"
+}
+
 install_claude() {
   step "$(t claude)"
   if command -v claude >/dev/null 2>&1; then
     ok "$(command -v claude)"
+    ensure_local_bin_path
     return
   fi
   curl -fsSL https://claude.ai/install.sh | bash
-  export PATH="${HOME}/.local/bin:${PATH}"
+  ensure_local_bin_path
 }
 
 install_ccswitch() {
   step "$(t ccswitch)"
-  # 官方资产名示例：CC-Switch-v3.16.1-Linux-x86_64.deb / CC-Switch-v3.16.1-Linux-arm64.rpm / CC-Switch-v3.16.1-Linux-x86_64.AppImage
+  # 官方资产名示例：CC-Switch-v4.0.60-Linux-x86_64.deb / CC-Switch-v4.0.60-Linux-arm64.rpm / CC-Switch-v4.0.60-Linux-x86_64.AppImage
   local machine cc_arch package_ext api asset_url tmp package_path
   machine="$(uname -m)"
   case "$machine" in

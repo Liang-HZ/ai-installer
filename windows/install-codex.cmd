@@ -2,8 +2,9 @@
 chcp 65001 >nul
 setlocal EnableExtensions EnableDelayedExpansion
 
-set "MODEL=gpt-5.5"
+set "MODEL=%CODEX_INSTALLER_MODEL%"
 set "REASONING_EFFORT=high"
+if not "%CODEX_INSTALLER_REASONING_EFFORT%"=="" set "REASONING_EFFORT=%CODEX_INSTALLER_REASONING_EFFORT%"
 set "OPENAI_BASE_URL=https://api.openai.com/v1"
 set "STATUS_FILE=%TEMP%\liangai-codex-progress.html"
 set "NEED_NEW_CMD=0"
@@ -12,7 +13,7 @@ call :status "等待用户选择" "请选择 ChatGPT 登录或 API key 模式。
 start "" "%STATUS_FILE%"
 
 echo Windows 版 Codex CLI 一键安装配置
-echo 此脚本在 CMD 中运行，会调用 OpenAI 官方安装器安装 Codex CLI，并写入 %%USERPROFILE%%\.codex\config.toml。
+echo 此脚本在 CMD 中运行，会调用 OpenAI 官方独立安装器安装 Codex CLI（无需 Node.js），并写入 %%USERPROFILE%%\.codex\config.toml。
 echo.
 echo 请选择 Codex 的使用方式：
 echo 1. ChatGPT 官方登录/订阅：不写 API key，安装后在新的 CMD 中运行 codex 并按提示登录。
@@ -45,6 +46,10 @@ if "%AUTH_CHOICE%"=="2" (
       echo Base URL 不能为空。
       exit /b 1
     )
+    if /i not "!FINAL_BASE_URL:~0,8!"=="https://" (
+      echo Base URL 必须以 https:// 开头。请复制服务商提供的 HTTPS 地址。
+      exit /b 1
+    )
   ) else (
     echo 无效选择。
     exit /b 1
@@ -70,7 +75,7 @@ if errorlevel 1 (
   echo Codex CLI 安装失败。
   exit /b 1
 )
-set "PATH=%USERPROFILE%\.codex\bin;%USERPROFILE%\.local\bin;%APPDATA%\npm;%PATH%"
+set "PATH=%LOCALAPPDATA%\Programs\OpenAI\Codex\bin;%USERPROFILE%\.local\bin;%APPDATA%\npm;%PATH%"
 
 where codex >nul 2>nul
 if errorlevel 1 (
@@ -89,22 +94,31 @@ if exist "%CONFIG_PATH%" (
   copy "%CONFIG_PATH%" "%CONFIG_PATH%.bak-%DATE:/=-%-%TIME::=-%" >nul
 )
 
+type nul > "%CONFIG_PATH%"
+if not "%MODEL%"=="" (
+  >> "%CONFIG_PATH%" echo model = "%MODEL%"
+)
+
 if "%AUTH_CHOICE%"=="1" (
-  > "%CONFIG_PATH%" echo model = "%MODEL%"
   >> "%CONFIG_PATH%" echo model_reasoning_effort = "%REASONING_EFFORT%"
   >> "%CONFIG_PATH%" echo approval_policy = "on-request"
   >> "%CONFIG_PATH%" echo sandbox_mode = "workspace-write"
+  >> "%CONFIG_PATH%" echo.
+  >> "%CONFIG_PATH%" echo [windows]
+  >> "%CONFIG_PATH%" echo sandbox = "elevated"
 ) else (
   setx OPENAI_API_KEY "!FINAL_API_KEY!" >nul
   setx OPENAI_BASE_URL "!FINAL_BASE_URL!" >nul
   set "OPENAI_API_KEY=!FINAL_API_KEY!"
   set "OPENAI_BASE_URL=!FINAL_BASE_URL!"
-  > "%CONFIG_PATH%" echo model = "%MODEL%"
   >> "%CONFIG_PATH%" echo model_provider = "oneclick_openai_compatible"
   >> "%CONFIG_PATH%" echo model_reasoning_effort = "%REASONING_EFFORT%"
   >> "%CONFIG_PATH%" echo approval_policy = "on-request"
   >> "%CONFIG_PATH%" echo sandbox_mode = "workspace-write"
   >> "%CONFIG_PATH%" echo cli_auth_credentials_store = "file"
+  >> "%CONFIG_PATH%" echo.
+  >> "%CONFIG_PATH%" echo [windows]
+  >> "%CONFIG_PATH%" echo sandbox = "elevated"
   >> "%CONFIG_PATH%" echo.
   >> "%CONFIG_PATH%" echo [model_providers.oneclick_openai_compatible]
   >> "%CONFIG_PATH%" echo name = "One-click OpenAI-compatible provider"

@@ -8,8 +8,8 @@ param(
     [string]$BaseUrl = "",
     [ValidateSet("prompt", "openai", "custom")]
     [string]$BaseUrlMode = "prompt",
-    [string]$Model = "gpt-5.5",
-    [ValidateSet("minimal", "low", "medium", "high")]
+    [string]$Model = "",
+    [ValidateSet("minimal", "low", "medium", "high", "xhigh")]
     [string]$ReasoningEffort = "high",
     [ValidateSet("elevated", "unelevated")]
     [string]$WindowsSandbox = "elevated",
@@ -33,8 +33,20 @@ if ($env:CODEX_INSTALLER_BASE_URL_MODE -eq "prompt" -or $env:CODEX_INSTALLER_BAS
     $BaseUrlMode = $env:CODEX_INSTALLER_BASE_URL_MODE
 }
 
+if (-not [string]::IsNullOrWhiteSpace($env:CODEX_INSTALLER_API_KEY)) {
+    $ApiKey = $env:CODEX_INSTALLER_API_KEY
+}
+
 if (-not [string]::IsNullOrWhiteSpace($env:CODEX_INSTALLER_BASE_URL)) {
     $BaseUrl = $env:CODEX_INSTALLER_BASE_URL
+}
+
+if (-not [string]::IsNullOrWhiteSpace($env:CODEX_INSTALLER_MODEL)) {
+    $Model = $env:CODEX_INSTALLER_MODEL
+}
+
+if ($env:CODEX_INSTALLER_REASONING_EFFORT -in @("minimal", "low", "medium", "high", "xhigh")) {
+    $ReasoningEffort = $env:CODEX_INSTALLER_REASONING_EFFORT
 }
 
 $Messages = @{
@@ -42,7 +54,7 @@ $Messages = @{
         OkPrefix = "完成"
         WarnPrefix = "警告"
         Title = "Windows 版 OpenAI Codex CLI 一键安装配置"
-        Intro = "此脚本会调用 OpenAI 官方 Codex 安装器安装 CLI，并写入 ~/.codex/config.toml。"
+        Intro = "此脚本会调用 OpenAI 官方 Codex 独立安装器安装 CLI（无需 Node.js），并写入 ~/.codex/config.toml。"
         AuthMenuTitle = "请选择 Codex 的使用方式："
         AuthMenuLogin = "1. ChatGPT 官方登录/订阅：不写 API key，安装后运行 codex 并按提示登录。"
         AuthMenuApiKey = "2. API key / 中转站 key：写入 OPENAI_API_KEY，并配置官方或自定义 OpenAI-compatible Base URL。"
@@ -50,17 +62,8 @@ $Messages = @{
         AuthInvalidChoice = "无效选择。请输入 1 或 2。"
         UsingLogin = "将使用 ChatGPT 官方登录模式，不写 API key。"
         UsingApiKey = "将使用 API key / 中转站 key 模式。"
-        CheckNode = "检查 Node.js 和 npm"
-        NodeAlready = "Node.js 已安装: {0}"
-        NpmAlready = "npm 已安装: {0}"
-        WingetMissing = "未找到 winget。请先更新 Windows 应用安装程序，然后重新运行此脚本。"
-        InstallNode = "正在通过 winget 安装 Node.js LTS"
-        WingetNodeFailed = "winget 安装 Node.js LTS 失败。退出码: {0}"
-        NodePathMissing = "Node.js 已安装，但当前 PowerShell 会话中找不到 node/npm。请关闭 PowerShell，重新打开后再运行此脚本。"
-        NodeInstalled = "Node.js 已安装: {0}"
-        NpmInstalled = "npm 已安装: {0}"
         InstallCodex = "正在运行 OpenAI 官方安装器：https://chatgpt.com/codex/install.ps1"
-        NpmCodexFailed = "OpenAI 官方 Codex 安装器执行失败。退出码: {0}"
+        OfficialCodexFailed = "OpenAI 官方 Codex 安装器执行失败。退出码: {0}"
         CodexPathMissingAfterInstall = "Codex 已安装，但 PATH 中找不到 codex。请打开新的 PowerShell 窗口后运行: codex"
         CodexInstalled = "Codex CLI 已安装: {0}"
         ApiKeyPlaceholder = "需要 API key。"
@@ -72,13 +75,14 @@ $Messages = @{
         BaseUrlMenuPrompt = "请输入 1 或 2，直接回车默认选择 1"
         BaseUrlCustomPrompt = "请输入自定义 Base URL（例如 https://example.com/v1）"
         BaseUrlInvalidChoice = "无效选择。请输入 1 或 2。"
+        BaseUrlInvalidScheme = "Base URL 必须以 https:// 开头。请复制服务商提供的 HTTPS 地址。"
+        BaseUrlInvalidChars = "Base URL 含有空白、换行或特殊控制字符。请只粘贴纯 HTTPS 地址。"
         BaseUrlUsingOpenAI = "将使用 OpenAI 官方 API: {0}"
         BaseUrlUsingCustom = "将使用自定义 API 地址: {0}"
         BaseUrlCustomHint = "请确认该地址是 OpenAI-compatible 接口；很多服务要求 base URL 以 /v1 结尾。"
         BaseUrlRequired = "自定义 Base URL 不能为空。"
         WriteConfig = "正在写入 Codex 配置"
         BaseUrlMissing = "BaseUrl 不能为空。请设置为 OpenAI-compatible 接口地址，例如 https://api.openai.com/v1。"
-        ModelMissing = "Model 不能为空。请设置为你的 API key 可访问的模型。"
         ConfigBackup = "已有配置已备份为 config.toml.bak-{0}"
         ConfigWritten = "配置已写入: {0}"
         EnvSet = "已设置 Windows 用户环境变量: OPENAI_API_KEY, OPENAI_BASE_URL"
@@ -94,7 +98,7 @@ $Messages = @{
         OkPrefix = "OK"
         WarnPrefix = "WARN"
         Title = "OpenAI Codex CLI one-click setup for Windows"
-        Intro = "This script runs the official OpenAI Codex installer, then writes ~/.codex/config.toml."
+        Intro = "This script runs the official OpenAI Codex standalone installer (no Node.js needed), then writes ~/.codex/config.toml."
         AuthMenuTitle = "Choose how to use Codex:"
         AuthMenuLogin = "1. ChatGPT login/subscription: no API key is written. Run codex after install and sign in."
         AuthMenuApiKey = "2. API key / relay key: writes OPENAI_API_KEY and configures the official or custom OpenAI-compatible Base URL."
@@ -102,17 +106,8 @@ $Messages = @{
         AuthInvalidChoice = "Invalid choice. Enter 1 or 2."
         UsingLogin = "Using ChatGPT login mode; no API key will be written."
         UsingApiKey = "Using API key / relay key mode."
-        CheckNode = "Checking Node.js and npm"
-        NodeAlready = "Node.js is already installed: {0}"
-        NpmAlready = "npm is already installed: {0}"
-        WingetMissing = "winget was not found. Update Windows App Installer, then rerun this script."
-        InstallNode = "Installing Node.js LTS with winget"
-        WingetNodeFailed = "winget failed to install Node.js LTS. Exit code: {0}"
-        NodePathMissing = "Node.js was installed, but node/npm is not available in this PowerShell session. Close PowerShell, reopen it, and rerun this script."
-        NodeInstalled = "Node.js installed: {0}"
-        NpmInstalled = "npm installed: {0}"
         InstallCodex = "Running the official OpenAI installer: https://chatgpt.com/codex/install.ps1"
-        NpmCodexFailed = "The official OpenAI Codex installer failed. Exit code: {0}"
+        OfficialCodexFailed = "The official OpenAI Codex installer failed. Exit code: {0}"
         CodexPathMissingAfterInstall = "Codex installed, but codex is not available on PATH. Open a new PowerShell window and run: codex"
         CodexInstalled = "Codex CLI installed: {0}"
         ApiKeyPlaceholder = "API key is required."
@@ -124,13 +119,14 @@ $Messages = @{
         BaseUrlMenuPrompt = "Enter 1 or 2. Press Enter for 1"
         BaseUrlCustomPrompt = "Enter the custom Base URL, for example https://example.com/v1"
         BaseUrlInvalidChoice = "Invalid choice. Enter 1 or 2."
+        BaseUrlInvalidScheme = "Base URL must start with https://. Paste the HTTPS URL from your provider."
+        BaseUrlInvalidChars = "Base URL contains whitespace, newlines, or shell metacharacters. Paste only the plain HTTPS URL."
         BaseUrlUsingOpenAI = "Using official OpenAI API: {0}"
         BaseUrlUsingCustom = "Using custom API base URL: {0}"
         BaseUrlCustomHint = "Make sure this is an OpenAI-compatible endpoint. Many services require the base URL to end with /v1."
         BaseUrlRequired = "Custom Base URL is required."
         WriteConfig = "Writing Codex configuration"
         BaseUrlMissing = "BaseUrl is missing. Set it to an OpenAI-compatible endpoint, for example https://api.openai.com/v1."
-        ModelMissing = "Model is missing. Set it to a model your API key can access."
         ConfigBackup = "Existing config backed up to config.toml.bak-{0}"
         ConfigWritten = "Config written: {0}"
         EnvSet = "User environment variables set: OPENAI_API_KEY, OPENAI_BASE_URL"
@@ -182,6 +178,16 @@ function Write-Warn {
     Write-Host ("{0} {1}" -f (T "WarnPrefix"), $Message) -ForegroundColor Yellow
 }
 
+function Test-ValidBaseUrl {
+    param([string]$Value)
+    if (-not $Value.StartsWith("https://", [System.StringComparison]::OrdinalIgnoreCase)) {
+        throw (T "BaseUrlInvalidScheme")
+    }
+    if ($Value -match '[\s"' + "'" + '`$;|&<>(){}\\]') {
+        throw (T "BaseUrlInvalidChars")
+    }
+}
+
 function Get-CommandPath {
     param([string]$Name)
     $command = Get-Command $Name -ErrorAction SilentlyContinue
@@ -201,49 +207,18 @@ function Add-PathForCurrentProcess {
     }
 }
 
-function Install-NodeWithWinget {
-    Write-Step (T "CheckNode")
-    $node = Get-CommandPath "node"
-    $npm = Get-CommandPath "npm"
-    if ($node -and $npm) {
-        Write-Ok (T "NodeAlready" $node)
-        Write-Ok (T "NpmAlready" $npm)
-        return
-    }
-
-    $winget = Get-CommandPath "winget"
-    if (-not $winget) {
-        throw (T "WingetMissing")
-    }
-
-    Write-Step (T "InstallNode")
-    & winget install --id OpenJS.NodeJS.LTS -e --accept-package-agreements --accept-source-agreements
-    if ($LASTEXITCODE -ne 0) {
-        throw (T "WingetNodeFailed" $LASTEXITCODE)
-    }
-
-    Add-PathForCurrentProcess "C:\Program Files\nodejs"
-    Add-PathForCurrentProcess "$env:APPDATA\npm"
-
-    $node = Get-CommandPath "node"
-    $npm = Get-CommandPath "npm"
-    if (-not $node -or -not $npm) {
-        throw (T "NodePathMissing")
-    }
-
-    Write-Ok (T "NodeInstalled" $node)
-    Write-Ok (T "NpmInstalled" $npm)
-}
-
 function Install-CodexCli {
     Write-Step (T "InstallCodex")
     $global:LASTEXITCODE = 0
     Invoke-Expression (Invoke-RestMethod -Uri "https://chatgpt.com/codex/install.ps1")
     if ($LASTEXITCODE -ne 0) {
-        throw (T "NpmCodexFailed" $LASTEXITCODE)
+        throw (T "OfficialCodexFailed" $LASTEXITCODE)
     }
 
-    Add-PathForCurrentProcess "$env:USERPROFILE\.codex\bin"
+    if (-not [string]::IsNullOrWhiteSpace($env:CODEX_INSTALL_DIR)) {
+        Add-PathForCurrentProcess $env:CODEX_INSTALL_DIR
+    }
+    Add-PathForCurrentProcess "$env:LOCALAPPDATA\Programs\OpenAI\Codex\bin"
     Add-PathForCurrentProcess "$env:USERPROFILE\.local\bin"
     Add-PathForCurrentProcess "$env:APPDATA\npm"
 
@@ -312,6 +287,7 @@ function Read-ApiKeyIfNeeded {
 
 function Resolve-BaseUrl {
     if ($BaseUrl) {
+        Test-ValidBaseUrl $BaseUrl
         Write-Ok (T "BaseUrlUsingCustom" $BaseUrl)
         Write-Warn (T "BaseUrlCustomHint")
         return $BaseUrl
@@ -327,6 +303,7 @@ function Resolve-BaseUrl {
         if ([string]::IsNullOrWhiteSpace($customBaseUrl)) {
             throw (T "BaseUrlRequired")
         }
+        Test-ValidBaseUrl $customBaseUrl
         Write-Ok (T "BaseUrlUsingCustom" $customBaseUrl)
         Write-Warn (T "BaseUrlCustomHint")
         return $customBaseUrl
@@ -348,6 +325,7 @@ function Resolve-BaseUrl {
         if ([string]::IsNullOrWhiteSpace($customBaseUrl)) {
             throw (T "BaseUrlRequired")
         }
+        Test-ValidBaseUrl $customBaseUrl
         Write-Ok (T "BaseUrlUsingCustom" $customBaseUrl)
         Write-Warn (T "BaseUrlCustomHint")
         return $customBaseUrl
@@ -370,10 +348,6 @@ function Write-CodexConfig {
 
     Write-Step (T "WriteConfig")
 
-    if ([string]::IsNullOrWhiteSpace($Model) -or $Model -eq "PLACEHOLDER_MODEL") {
-        throw (T "ModelMissing")
-    }
-
     $codexHome = Join-Path $env:USERPROFILE ".codex"
     New-Item -ItemType Directory -Force -Path $codexHome | Out-Null
 
@@ -384,12 +358,15 @@ function Write-CodexConfig {
         Write-Ok (T "ConfigBackup" $stamp)
     }
 
-    $escapedModel = Escape-TomlString $Model
+    $modelLine = ""
+    if (-not [string]::IsNullOrWhiteSpace($Model)) {
+        $escapedModel = Escape-TomlString $Model
+        $modelLine = "model = `"$escapedModel`"`r`n"
+    }
 
     if ($FinalAuthMode -eq "login") {
         $config = @"
-model = "$escapedModel"
-model_reasoning_effort = "$ReasoningEffort"
+${modelLine}model_reasoning_effort = "$ReasoningEffort"
 approval_policy = "on-request"
 sandbox_mode = "workspace-write"
 
@@ -409,8 +386,7 @@ sandbox = "$WindowsSandbox"
     $escapedBaseUrl = Escape-TomlString $FinalBaseUrl
 
     $config = @"
-model = "$escapedModel"
-model_provider = "$providerId"
+${modelLine}model_provider = "$providerId"
 model_reasoning_effort = "$ReasoningEffort"
 approval_policy = "on-request"
 sandbox_mode = "workspace-write"

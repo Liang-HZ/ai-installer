@@ -3,15 +3,21 @@ import process from "node:process";
 
 const failures = [];
 
-async function assertRedirectingSource(name, url, expectedFirstLocationPrefix, expectedFinalPrefixes) {
+async function assertRedirectingSource(name, url, expectedFirstLocationPrefixes, expectedFinalPrefixes) {
+  const firstPrefixes = Array.isArray(expectedFirstLocationPrefixes)
+    ? expectedFirstLocationPrefixes
+    : [expectedFirstLocationPrefixes];
+
   const firstResponse = await fetch(url, { redirect: "manual" });
   const location = firstResponse.headers.get("location") ?? "";
   if (firstResponse.status < 300 || firstResponse.status > 399) {
     failures.push(`${name}: ${url} 第一跳不是重定向，返回 HTTP ${firstResponse.status}`);
     return;
   }
-  if (!location.startsWith(expectedFirstLocationPrefix)) {
-    failures.push(`${name}: 第一跳 ${location} 不在预期官方前缀 ${expectedFirstLocationPrefix} 下`);
+  if (!firstPrefixes.some((prefix) => location.startsWith(prefix))) {
+    failures.push(
+      `${name}: 第一跳 ${location} 不在预期官方前缀 (${firstPrefixes.join(", ")}) 下`
+    );
   }
 
   const response = await fetch(url, { redirect: "follow" });
@@ -27,14 +33,22 @@ async function assertRedirectingSource(name, url, expectedFirstLocationPrefix, e
 await assertRedirectingSource(
   "Codex macOS/Linux 官方安装器",
   "https://chatgpt.com/codex/install.sh",
-  "https://github.com/openai/codex/releases/",
-  ["https://github.com/openai/codex/releases/", "https://release-assets.githubusercontent.com/"]
+  ["https://releases.openai.com/codex/", "https://github.com/openai/codex/releases/"],
+  [
+    "https://releases.openai.com/codex/",
+    "https://github.com/openai/codex/releases/",
+    "https://release-assets.githubusercontent.com/",
+  ]
 );
 await assertRedirectingSource(
   "Codex Windows 官方安装器",
   "https://chatgpt.com/codex/install.ps1",
-  "https://github.com/openai/codex/releases/",
-  ["https://github.com/openai/codex/releases/", "https://release-assets.githubusercontent.com/"]
+  ["https://releases.openai.com/codex/", "https://github.com/openai/codex/releases/"],
+  [
+    "https://releases.openai.com/codex/",
+    "https://github.com/openai/codex/releases/",
+    "https://release-assets.githubusercontent.com/",
+  ]
 );
 await assertRedirectingSource(
   "Claude macOS/Linux 官方安装器",

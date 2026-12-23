@@ -6,7 +6,7 @@ AUTH_MODE="${CODEX_INSTALLER_AUTH_MODE:-prompt}"
 API_KEY="${CODEX_INSTALLER_API_KEY:-}"
 BASE_URL_MODE="${CODEX_INSTALLER_BASE_URL_MODE:-prompt}"
 BASE_URL="${CODEX_INSTALLER_BASE_URL:-}"
-MODEL="${CODEX_INSTALLER_MODEL:-gpt-5.5}"
+MODEL="${CODEX_INSTALLER_MODEL:-}"
 REASONING_EFFORT="${CODEX_INSTALLER_REASONING_EFFORT:-high}"
 OPENAI_BASE_URL="https://api.openai.com/v1"
 
@@ -14,7 +14,7 @@ t() {
   local key="$1"
   case "${LANGUAGE}:${key}" in
     zh:title) echo "Linux 版 Codex CLI 一键安装配置" ;;
-    zh:intro) echo "此脚本会补齐基础依赖，调用 OpenAI 官方 Codex 安装器安装 CLI，并写入 ~/.codex/config.toml。" ;;
+    zh:intro) echo "此脚本会补齐基础依赖，调用 OpenAI 官方 Codex 独立安装器安装 CLI（无需 Node.js），并写入 ~/.codex/config.toml。" ;;
     zh:auth_title) echo "请选择 Codex 的使用方式：" ;;
     zh:auth_login) echo "1. ChatGPT 官方登录/订阅：不写 API key，安装后运行 codex 并按提示登录。" ;;
     zh:auth_key) echo "2. API key / 中转站 key：写入 OPENAI_API_KEY，并配置官方或自定义 OpenAI-compatible Base URL。" ;;
@@ -40,7 +40,7 @@ t() {
     zh:login_done) echo "安装完成。请打开新的终端，进入项目文件夹运行 codex，并按提示登录 ChatGPT。" ;;
     zh:verify_fail) echo "未找到 codex 命令。请打开新的终端后重试，或检查 Codex 安装是否成功。" ;;
     en:title) echo "Codex CLI one-click setup for Linux" ;;
-    en:intro) echo "This script installs base prerequisites, runs the official OpenAI Codex installer, and writes ~/.codex/config.toml." ;;
+    en:intro) echo "This script installs base prerequisites, runs the official OpenAI Codex standalone installer (no Node.js needed), and writes ~/.codex/config.toml." ;;
     en:auth_title) echo "Choose how to use Codex:" ;;
     en:auth_login) echo "1. ChatGPT login/subscription: no API key is written. Run codex after install and sign in." ;;
     en:auth_key) echo "2. API key / relay key: writes OPENAI_API_KEY and configures official or custom OpenAI-compatible Base URL." ;;
@@ -118,6 +118,8 @@ install_linux_packages() {
     run_as_root pacman -Sy --noconfirm --needed "${packages[@]}"
   elif command -v zypper >/dev/null 2>&1; then
     run_as_root zypper --non-interactive install "${packages[@]}"
+  elif command -v apk >/dev/null 2>&1; then
+    run_as_root apk add --no-cache "${packages[@]}"
   else
     fail "$(t deps_failed)"
   fi
@@ -209,6 +211,7 @@ install_codex() {
   step "$(t install_codex)"
   if command -v codex >/dev/null 2>&1; then
     ok "$(command -v codex)"
+    ensure_local_bin_path
     return
   fi
   ensure_codex_prereqs
@@ -218,7 +221,7 @@ install_codex() {
   else
     wget -qO- https://chatgpt.com/codex/install.sh | sh
   fi
-  export PATH="${HOME}/.codex/bin:${HOME}/.local/bin:${PATH}"
+  ensure_local_bin_path
 }
 
 toml_escape() {
@@ -259,9 +262,14 @@ write_config() {
     cp "$config" "$backup"
     ok "$(t backup "$backup")"
   fi
+
+  : > "$config"
+  if [[ -n "$MODEL" ]]; then
+    printf 'model = "%s"\n' "$(toml_escape "$MODEL")" >> "$config"
+  fi
+
   if [[ "$auth" == "login" ]]; then
-    cat > "$config" <<EOF
-model = "$(toml_escape "$MODEL")"
+    cat >> "$config" <<EOF
 model_reasoning_effort = "$(toml_escape "$REASONING_EFFORT")"
 approval_policy = "on-request"
 sandbox_mode = "workspace-write"
@@ -269,8 +277,7 @@ EOF
     return
   fi
   write_shell_exports "$key" "$base_url"
-  cat > "$config" <<EOF
-model = "$(toml_escape "$MODEL")"
+  cat >> "$config" <<EOF
 model_provider = "oneclick_openai_compatible"
 model_reasoning_effort = "$(toml_escape "$REASONING_EFFORT")"
 approval_policy = "on-request"

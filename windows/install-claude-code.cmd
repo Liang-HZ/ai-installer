@@ -8,7 +8,7 @@ call :status "等待用户选择" "请选择官方登录、Anthropic API key 或
 start "" "%STATUS_FILE%"
 
 echo Windows 版 Claude Code + CC Switch 一键安装配置
-echo 此脚本在 CMD 中运行，会安装 Git for Windows、Claude Code、CC Switch，并写入 Claude Code 配置。
+echo 此脚本在 CMD 中运行，会调用 Anthropic 官方原生安装器安装 Claude Code（按需配置 Git for Windows）、安装 CC Switch，并写入 Claude Code 配置。
 echo.
 echo 请选择 Claude Code 的认证方式：
 echo 1. 官方登录/订阅：不写 API key，安装后在新的 CMD 中运行 claude 并按浏览器提示登录。
@@ -45,20 +45,14 @@ if not "%AUTH_CHOICE%"=="1" (
       echo Base URL 不能为空。
       exit /b 1
     )
+    if /i not "!FINAL_BASE_URL:~0,8!"=="https://" (
+      echo Base URL 必须以 https:// 开头。请复制服务商提供的 HTTPS 地址。
+      exit /b 1
+    )
   ) else (
     echo 无效选择。
     exit /b 1
   )
-)
-
-echo.
-echo ==^> 检查 winget
-call :status "检查 winget" "确认系统可以自动安装 Git for Windows。"
-where winget >nul 2>nul
-if errorlevel 1 (
-  call :status "安装失败" "未找到 winget。请先更新 Windows 应用安装程序。"
-  echo 未找到 winget。请先更新 Windows 应用安装程序，然后重新运行此脚本。
-  exit /b 1
 )
 
 echo.
@@ -72,25 +66,26 @@ if errorlevel 1 (
 )
 
 echo.
-echo ==^> 检查 Git for Windows
-call :status "检查 Git for Windows" "Claude Code Windows 原生模式需要 Git Bash。"
+echo ==^> 检查 Git for Windows（可选，推荐用于 Bash 工具）
+call :status "检查 Git for Windows" "如已安装或可通过 winget 获取则自动配置 Git Bash；否则回退至原生 PowerShell 工具。"
 set "GIT_BASH=%ProgramFiles%\Git\bin\bash.exe"
 if not exist "%GIT_BASH%" set "GIT_BASH=%ProgramFiles(x86)%\Git\bin\bash.exe"
+if not exist "%GIT_BASH%" set "GIT_BASH=%LOCALAPPDATA%\Programs\Git\bin\bash.exe"
 if not exist "%GIT_BASH%" (
-  echo 正在安装 Git for Windows
-  winget install --id Git.Git -e --accept-package-agreements --accept-source-agreements
+  where winget >nul 2>nul
   if errorlevel 1 (
-    call :status "安装失败" "Git for Windows 安装失败。"
-    echo Git for Windows 安装失败。
-    exit /b 1
+    echo 提示: 未找到 winget，跳过自动安装 Git for Windows；Claude Code 将回退使用原生 PowerShell 工具。
+  ) else (
+    echo 正在通过 winget 安装 Git for Windows
+    winget install --id Git.Git -e --accept-package-agreements --accept-source-agreements
   )
 )
 set "GIT_BASH=%ProgramFiles%\Git\bin\bash.exe"
 if not exist "%GIT_BASH%" set "GIT_BASH=%ProgramFiles(x86)%\Git\bin\bash.exe"
+if not exist "%GIT_BASH%" set "GIT_BASH=%LOCALAPPDATA%\Programs\Git\bin\bash.exe"
 if not exist "%GIT_BASH%" (
-  call :status "需要新的 CMD" "Git 已安装，但当前 CMD 暂时找不到 Git Bash。请打开新的 CMD 后重新运行。"
-  echo 未找到 Git Bash。Claude Code 原生 Windows 模式需要 Git for Windows。请打开新的 CMD 后重试。
-  exit /b 1
+  set "GIT_BASH="
+  echo 提示: 当前未检测到 Git Bash，Claude Code 将回退使用原生 PowerShell 工具。
 )
 
 echo.
@@ -106,7 +101,9 @@ if errorlevel 1 (
     exit /b 1
   )
   call "%CLAUDE_INSTALLER%"
-  if errorlevel 1 (
+  set "CLAUDE_EXIT=!ERRORLEVEL!"
+  del /q "%CLAUDE_INSTALLER%" >nul 2>nul
+  if not "!CLAUDE_EXIT!"=="0" (
     call :status "安装失败" "Claude Code 官方安装器执行失败。"
     echo Claude Code 官方安装器执行失败。
     exit /b 1
@@ -125,8 +122,15 @@ echo ==^> 安装 CC Switch（farion1231/cc-switch Portable 版）
 call :status "安装 CC Switch" "正在下载并安装 farion1231/cc-switch Windows Portable 版。"
 set "CC_API=https://api.github.com/repos/farion1231/cc-switch/releases/latest"
 set "CC_URL="
-for /f "tokens=2,* delims=:" %%A in ('curl.exe -fsSL "%CC_API%" ^| findstr /i "Windows-Portable.zip"') do (
-  set "CC_URL=https:%%B"
+if /i "%PROCESSOR_ARCHITECTURE%"=="ARM64" (
+  for /f "tokens=2,* delims=:" %%A in ('curl.exe -fsSL "%CC_API%" ^| findstr /i "Windows-arm64-Portable.zip"') do (
+    set "CC_URL=https:%%B"
+  )
+)
+if "%CC_URL%"=="" (
+  for /f "tokens=2,* delims=:" %%A in ('curl.exe -fsSL "%CC_API%" ^| findstr /i "Windows-Portable.zip"') do (
+    set "CC_URL=https:%%B"
+  )
 )
 set "CC_URL=%CC_URL: =%"
 set "CC_URL=%CC_URL:"=%"
@@ -201,7 +205,7 @@ set "JS=%TEMP%\write-claude-config.js"
 >> "%JS%" echo function writeJson(path,obj){var file=fso.OpenTextFile(path,2,true,-1);file.Write(JSON.stringify(obj,null,2));file.Close();}
 >> "%JS%" echo var claudeJson=WScript.Arguments(0), settingsJson=WScript.Arguments(1), auth=WScript.Arguments(2), secret=WScript.Arguments(3), base=WScript.Arguments(4), gitbash=WScript.Arguments(5);
 >> "%JS%" echo var cj=readJson(claudeJson); cj.hasCompletedOnboarding=true; writeJson(claudeJson,cj);
->> "%JS%" echo var st=readJson(settingsJson); if(!st.env || typeof st.env!=="object") st.env={}; delete st.env.ANTHROPIC_API_KEY; delete st.env.ANTHROPIC_AUTH_TOKEN; delete st.env.ANTHROPIC_BASE_URL; st.env.CLAUDE_CODE_GIT_BASH_PATH=gitbash;
+>> "%JS%" echo var st=readJson(settingsJson); if(!st.env || typeof st.env!=="object") st.env={}; delete st.env.ANTHROPIC_API_KEY; delete st.env.ANTHROPIC_AUTH_TOKEN; delete st.env.ANTHROPIC_BASE_URL; delete st.env.CLAUDE_CODE_GIT_BASH_PATH; if(gitbash) st.env.CLAUDE_CODE_GIT_BASH_PATH=gitbash;
 >> "%JS%" echo if(auth==="2") st.env.ANTHROPIC_API_KEY=secret; if(auth==="3") st.env.ANTHROPIC_AUTH_TOKEN=secret; if(base) st.env.ANTHROPIC_BASE_URL=base;
 >> "%JS%" echo if(!st.permissions || typeof st.permissions!=="object") st.permissions={allow:[],deny:[]}; writeJson(settingsJson,st);
 cscript //nologo "%JS%" "%CLAUDE_JSON%" "%SETTINGS_JSON%" "%AUTH_CHOICE%" "%FINAL_SECRET%" "%FINAL_BASE_URL%" "%GIT_BASH%"
@@ -214,7 +218,8 @@ if errorlevel 1 (
 reg delete HKCU\Environment /v ANTHROPIC_API_KEY /f >nul 2>nul
 reg delete HKCU\Environment /v ANTHROPIC_AUTH_TOKEN /f >nul 2>nul
 reg delete HKCU\Environment /v ANTHROPIC_BASE_URL /f >nul 2>nul
-setx CLAUDE_CODE_GIT_BASH_PATH "%GIT_BASH%" >nul
+reg delete HKCU\Environment /v CLAUDE_CODE_GIT_BASH_PATH /f >nul 2>nul
+if not "%GIT_BASH%"=="" setx CLAUDE_CODE_GIT_BASH_PATH "%GIT_BASH%" >nul
 if "%AUTH_CHOICE%"=="2" setx ANTHROPIC_API_KEY "%FINAL_SECRET%" >nul
 if "%AUTH_CHOICE%"=="3" setx ANTHROPIC_AUTH_TOKEN "%FINAL_SECRET%" >nul
 if not "%FINAL_BASE_URL%"=="" setx ANTHROPIC_BASE_URL "%FINAL_BASE_URL%" >nul

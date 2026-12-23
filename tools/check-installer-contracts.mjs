@@ -66,6 +66,25 @@ assertContains(
   "Codex Windows PowerShell 必须调用 OpenAI 官方安装器"
 );
 
+assertContains(
+  "windows/install-codex.cmd",
+  scripts.codexCmd,
+  "Programs\\OpenAI\\Codex\\bin",
+  "Codex Windows CMD 必须把官方独立安装目录 %LOCALAPPDATA%\\Programs\\OpenAI\\Codex\\bin 加入当前进程 PATH"
+);
+assertContains(
+  "windows/install-codex.ps1",
+  scripts.codexPs1,
+  "Programs\\OpenAI\\Codex\\bin",
+  "Codex Windows PowerShell 必须把官方独立安装目录 $env:LOCALAPPDATA\\Programs\\OpenAI\\Codex\\bin 加入当前进程 PATH"
+);
+assertContains(
+  "windows/install-codex.cmd",
+  scripts.codexCmd,
+  "[windows]",
+  "Codex Windows CMD 配置应包含 [windows] sandbox 回退配置，与 PowerShell 版一致"
+);
+
 for (const [name, source] of [
   ["macos/install-codex.sh", scripts.codexMac],
   ["linux/install-codex.sh", scripts.codexLinux],
@@ -74,6 +93,12 @@ for (const [name, source] of [
 ]) {
   assertNotContains(name, source, "@openai/codex@latest", "不能把 npm 作为一键安装主路径");
   assertNotContains(name, source, "unknown-linux-gnu", "官方 Linux standalone 资产是 musl，不是 gnu");
+  assertNotContains(
+    name,
+    source,
+    "gpt-5.5",
+    "gpt-5.5 已在 Codex ChatGPT 登录侧退役，默认不应硬编码过时模型"
+  );
 }
 
 assertContains(

@@ -6,7 +6,7 @@ AUTH_MODE="${CODEX_INSTALLER_AUTH_MODE:-prompt}"
 API_KEY="${CODEX_INSTALLER_API_KEY:-}"
 BASE_URL_MODE="${CODEX_INSTALLER_BASE_URL_MODE:-prompt}"
 BASE_URL="${CODEX_INSTALLER_BASE_URL:-}"
-MODEL="${CODEX_INSTALLER_MODEL:-gpt-5.5}"
+MODEL="${CODEX_INSTALLER_MODEL:-}"
 REASONING_EFFORT="${CODEX_INSTALLER_REASONING_EFFORT:-high}"
 
 OPENAI_BASE_URL="https://api.openai.com/v1"
@@ -16,7 +16,7 @@ t() {
   local key="$1"
   case "${LANGUAGE}:${key}" in
     zh:title) echo "macOS 版 Codex CLI 一键安装配置" ;;
-    zh:intro) echo "此脚本会调用 OpenAI 官方 Codex 安装器安装 CLI，并写入 ~/.codex/config.toml。" ;;
+    zh:intro) echo "此脚本会调用 OpenAI 官方 Codex 独立安装器安装 CLI（无需 Node.js），并写入 ~/.codex/config.toml。" ;;
     zh:auth_title) echo "请选择 Codex 的使用方式：" ;;
     zh:auth_login) echo "1. ChatGPT 官方登录/订阅：不写 API key，安装后运行 codex 并按提示登录。适合 Plus/Pro/Business/Edu/Enterprise。" ;;
     zh:auth_key) echo "2. API key / 中转站 key：写入 OPENAI_API_KEY，并配置官方或自定义 OpenAI-compatible Base URL。" ;;
@@ -40,7 +40,7 @@ t() {
     zh:official_installer_missing) echo "未找到 curl。macOS 正常应内置 curl；请先修复系统命令行工具后重试。" ;;
     zh:verify_fail) echo "未找到 codex 命令。请打开新的终端后重试，或检查 Codex 安装是否成功。" ;;
     en:title) echo "Codex CLI one-click setup for macOS" ;;
-    en:intro) echo "This script runs the official OpenAI Codex installer, then writes ~/.codex/config.toml." ;;
+    en:intro) echo "This script runs the official OpenAI Codex standalone installer (no Node.js needed), then writes ~/.codex/config.toml." ;;
     en:auth_title) echo "Choose how to use Codex:" ;;
     en:auth_login) echo "1. ChatGPT login/subscription: no API key is written. Run codex after install and sign in. Use this for Plus/Pro/Business/Edu/Enterprise." ;;
     en:auth_key) echo "2. API key / relay key: writes OPENAI_API_KEY and configures official or custom OpenAI-compatible Base URL." ;;
@@ -205,20 +205,6 @@ toml_escape() {
   printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'
 }
 
-install_codex() {
-  step "$(t install_codex)"
-  status_page "安装 Codex CLI" "正在检查或安装 Codex CLI。"
-  if command -v codex >/dev/null 2>&1; then
-    ok "$(command -v codex)"
-    return
-  fi
-
-  command -v curl >/dev/null 2>&1 || fail "$(t official_installer_missing)"
-  ok "$(t install_codex_official)"
-  curl -fsSL https://chatgpt.com/codex/install.sh | sh
-  export PATH="${HOME}/.codex/bin:${HOME}/.local/bin:${PATH}"
-}
-
 ensure_local_bin_path() {
   local rc="${HOME}/.zshrc"
   touch "$rc"
@@ -233,6 +219,21 @@ ${end}
 EOF
   fi
   export PATH="${HOME}/.local/bin:${PATH}"
+}
+
+install_codex() {
+  step "$(t install_codex)"
+  status_page "安装 Codex CLI" "正在检查或安装 Codex CLI。"
+  if command -v codex >/dev/null 2>&1; then
+    ok "$(command -v codex)"
+    ensure_local_bin_path
+    return
+  fi
+
+  command -v curl >/dev/null 2>&1 || fail "$(t official_installer_missing)"
+  ok "$(t install_codex_official)"
+  curl -fsSL https://chatgpt.com/codex/install.sh | sh
+  ensure_local_bin_path
 }
 
 write_shell_exports() {
@@ -270,9 +271,13 @@ write_config() {
     ok "$(t backup "$backup")"
   fi
 
+  : > "$config"
+  if [[ -n "$MODEL" ]]; then
+    printf 'model = "%s"\n' "$(toml_escape "$MODEL")" >> "$config"
+  fi
+
   if [[ "$auth" == "login" ]]; then
-    cat > "$config" <<EOF
-model = "$(toml_escape "$MODEL")"
+    cat >> "$config" <<EOF
 model_reasoning_effort = "$(toml_escape "$REASONING_EFFORT")"
 approval_policy = "on-request"
 sandbox_mode = "workspace-write"
@@ -281,8 +286,7 @@ EOF
   fi
 
   write_shell_exports "$key" "$base_url"
-  cat > "$config" <<EOF
-model = "$(toml_escape "$MODEL")"
+  cat >> "$config" <<EOF
 model_provider = "oneclick_openai_compatible"
 model_reasoning_effort = "$(toml_escape "$REASONING_EFFORT")"
 approval_policy = "on-request"
